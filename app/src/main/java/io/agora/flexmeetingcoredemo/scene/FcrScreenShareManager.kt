@@ -6,8 +6,12 @@ import io.agora.agoracore.core2.bean.FcrCapability
 import io.agora.agoracore.core2.bean.FcrMediaSourceState
 import io.agora.agoracore.core2.bean.FcrScreenCaptureParams
 import io.agora.agoracore.core2.bean.FcrLocalStreamCreateConfig
+import io.agora.agoracore.core2.bean.FcrScreenStreamCreateConfig
+import io.agora.agoracore.core2.bean.FcrSize
 import io.agora.agoracore.core2.bean.FcrStreamEvent
 import io.agora.agoracore.core2.bean.FcrUpdateStreamPrivilege
+import io.agora.agoracore.core2.control.api.FcrBaseRoomControl
+import io.agora.agoracore.core2.control.observer.FcrBaseRoomObserver
 import io.agora.agoracore.core2.control.observer.FcrMobileMediaObserver
 import io.agora.agoracore.core2.control.observer.FcrStreamObserver
 import io.agora.agoracore.core2.control.privilege.FcrPermissionAction
@@ -23,6 +27,7 @@ import io.agora.agoracore.rte2.pub.bean.AgoraRteVideoSourceType
 import io.agora.core.common.log.LogX
 import io.agora.core.common.obs.FcrCallback
 import io.agora.core.common.obs.FcrError
+import io.agora.flexmeetingcoredemo.utils.FcrScreenUtils
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -31,7 +36,8 @@ import java.util.concurrent.CopyOnWriteArrayList
  * description :manager to unified manage of screen sharing function
  */
 class FcrScreenShareManager(
-    val core: FcrCoreEngine
+    val core: FcrCoreEngine,
+    private val roomControl:FcrBaseRoomControl<*>?
 ) : IFcrScreenShareManager {
     private var screenShareState = FcrMediaSourceState.CLOSE
     private val stateChangedListeners = CopyOnWriteArrayList<OnScreenShareStateChangedListener>()
@@ -70,7 +76,7 @@ class FcrScreenShareManager(
             ErrorCodeService.Rte_Client,
             "failed to start screen share, no permission"
         )
-        val permissionInfo = core.getRoomControl()?.getPrivilegeControl()
+        val permissionInfo = roomControl?.getPrivilegeControl()
             ?.getLocalUserPermissionInfo(FcrPermissionAction.STREAM_START_SCREEN_SHARING) ?: run {
             LogX.e(TAG, "failed to start screen share, no permission")
             callback?.onFailure(FcrError(noAuthCode, noAuthMsg))
@@ -99,7 +105,7 @@ class FcrScreenShareManager(
             callback?.onFailure(FcrError(noSupportCode, noSupportMsg))
             return
         }
-        val localUid = core.getRoomControl()?.getUserControl()?.getLocalUser()?.userId
+        val localUid = roomControl.getUserControl()?.getLocalUser()?.userId
         if (localUid == null) {
             LogX.e(TAG, "failed to start screen share, local user is null")
             val noUserCode = ErrorCodeManager.getCode(
@@ -116,18 +122,16 @@ class FcrScreenShareManager(
         }
         this.screenCaptureParameters = params
         this.addObserver()
-        val config = FcrLocalStreamCreateConfig(
+        val config = FcrScreenStreamCreateConfig(
             streamType = if (params.hasAudio) {
                 AgoraRteStreamType.BOTH
             } else {
                 AgoraRteStreamType.VIDEO
-            },
-            videoSourceType = AgoraRteVideoSourceType.SCREEN,
-            audioSourceType = AgoraRteAudioSourceType.LOOPBACK
+            }
         )
-        core.getRoomControl()
-            ?.getStreamControl()
-            ?.addLocalScreenStream(config, object : FcrCallback<Any> {
+        val size = FcrScreenUtils.getScreenSize(context)
+        roomControl.getStreamControl()
+            ?.addLocalScreenStream(config, FcrSize(size.x,size.y), object : FcrCallback<Any> {
                 override fun onSuccess(res: Any?) {
                     callback?.onSuccess(res)
                 }
@@ -161,7 +165,7 @@ class FcrScreenShareManager(
 //            callback?.onFailure(FcrError(noAuthCode, noAuthMsg))
 //            return
 //        }
-        core.getRoomControl()?.getStreamControl()?.removeScreenStream(object : FcrCallback<Any> {
+        roomControl?.getStreamControl()?.removeScreenStream(object : FcrCallback<Any> {
             override fun onSuccess(res: Any?) {
                 callback?.onSuccess(res)
             }
@@ -175,7 +179,7 @@ class FcrScreenShareManager(
 
 
     override fun startShareAudio(streamId: String, callback: FcrCallback<Any>?) {
-        val shareMap = core.getRoomControl()?.getUserControl()?.getLocalUser()?.screenShare ?: run {
+        val shareMap = roomControl?.getUserControl()?.getLocalUser()?.screenShare ?: run {
             LogX.e(TAG, "failed to start share audio, share stream is null")
             return
         }
@@ -189,8 +193,7 @@ class FcrScreenShareManager(
                 audioPrivilege = AgoraRteStreamPrivilegeOperation.HAS_PRIVILEGE
             )
         )
-        core.getRoomControl()
-            ?.getStreamControl()
+       roomControl.getStreamControl()
             ?.updatePublishPrivilegeOfStreams(param, object : FcrCallback<Any> {
                 override fun onSuccess(res: Any?) {
                     callback?.onSuccess(res)
@@ -204,7 +207,7 @@ class FcrScreenShareManager(
     }
 
     override fun stopShareAudio(streamId: String, callback: FcrCallback<Any>?) {
-        val shareMap = core.getRoomControl()?.getUserControl()?.getLocalUser()?.screenShare ?: run {
+        val shareMap = roomControl?.getUserControl()?.getLocalUser()?.screenShare ?: run {
             LogX.e(TAG, "failed to stop share audio, share stream is null")
             return
         }
@@ -218,8 +221,7 @@ class FcrScreenShareManager(
                 audioPrivilege = AgoraRteStreamPrivilegeOperation.NO_PRIVILEGE
             )
         )
-        core.getRoomControl()
-            ?.getStreamControl()
+        roomControl.getStreamControl()
             ?.updatePublishPrivilegeOfStreams(param, object : FcrCallback<Any> {
                 override fun onSuccess(res: Any?) {
                     callback?.onSuccess(res)
@@ -265,7 +267,7 @@ class FcrScreenShareManager(
      * stop current screen share
      */
     private fun stopCurrentScreenShare() {
-        val shareMap = core.getRoomControl()?.getUserControl()?.getLocalUser()?.screenShare ?: run {
+        val shareMap = roomControl?.getUserControl()?.getLocalUser()?.screenShare ?: run {
             LogX.e(TAG, "failed to stop current share audio, share stream is null")
             return
         }
@@ -297,7 +299,7 @@ class FcrScreenShareManager(
      */
     private fun onShareStreamAdded(roomId: String, event: FcrStreamEvent) {
         val stream = event.modifiedStream
-        val localUid = core.getRoomControl()?.getUserControl()?.getLocalUser()?.userId
+        val localUid = roomControl?.getUserControl()?.getLocalUser()?.userId
         if (stream.owner.userId != localUid) {
             return
         }
@@ -336,7 +338,7 @@ class FcrScreenShareManager(
      */
     private fun onShareStreamRemoved(roomId: String, event: FcrStreamEvent) {
         val stream = event.modifiedStream
-        val localUid = core.getRoomControl()?.getUserControl()?.getLocalUser()?.userId
+        val localUid = roomControl?.getUserControl()?.getLocalUser()?.userId
         if (stream.owner.userId == localUid) {
             val ret = core.getMobileMediaControl().stopScreenCapture()
             ret?.let {
@@ -350,7 +352,7 @@ class FcrScreenShareManager(
      * add observer
      */
     private fun addObserver() {
-        core.getRoomControl()?.getStreamControl()?.addObserver(streamObserver)
+        roomControl?.getStreamControl()?.addObserver(streamObserver)
         core.getMobileMediaControl().addObserver(screenCaptureObserver)
     }
 
@@ -358,7 +360,7 @@ class FcrScreenShareManager(
      * remove observer
      */
     private fun removeObserver() {
-        core.getRoomControl()?.getStreamControl()?.removeObserver(streamObserver)
+        roomControl?.getStreamControl()?.removeObserver(streamObserver)
         core.getMobileMediaControl().removeObserver(screenCaptureObserver)
     }
 

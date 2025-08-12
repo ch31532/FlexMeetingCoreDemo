@@ -4,11 +4,11 @@ import cn.shengwang.http.bean.FcrSceneCreateRoomReq
 import cn.shengwang.http.bean.FcrSceneCreateRoomRes
 import cn.shengwang.http.bean.FcrSceneJoinRoomReq
 import cn.shengwang.http.bean.FcrSceneJoinRoomRes
+import cn.shengwang.retrofit2.Call
+import cn.shengwang.retrofit2.http.Body
+import cn.shengwang.retrofit2.http.POST
+import cn.shengwang.retrofit2.http.PUT
 import io.agora.core.common.http.bean.HttpBaseRes
-import retrofit2.Call
-import retrofit2.http.Body
-import retrofit2.http.POST
-import retrofit2.http.PUT
 
 /**
  * author : felix

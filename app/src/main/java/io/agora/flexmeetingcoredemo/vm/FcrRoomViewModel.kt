@@ -19,10 +19,14 @@ import io.agora.agoracore.core2.bean.FcrCoreEngineConfig
 import io.agora.agoracore.core2.bean.FcrRoomControlCreateConfig
 import io.agora.agoracore.core2.bean.FcrRoomJoinOptions
 import io.agora.agoracore.core2.bean.FcrRoomType
+import io.agora.agoracore.core2.bean.FcrStreamJoinConfig
+import io.agora.agoracore.core2.bean.FcrStreamType
 import io.agora.agoracore.core2.bean.FcrUserRole
+import io.agora.agoracore.core2.control.api.FcrBaseRoomControl
+import io.agora.agoracore.core2.control.observer.FcrBaseRoomObserver
+import io.agora.agoracore.core2.control.observer.FcrMainRoomObserver
 import io.agora.agoracore.core2.utils.FcrHashUtil
 import io.agora.core.common.helper.SPreferenceManager
-import io.agora.core.common.http.app.AppRetrofitManager
 import io.agora.core.common.http.app.HttpCallback
 import io.agora.core.common.http.bean.HttpBaseRes
 import io.agora.core.common.log.LogX
@@ -30,6 +34,7 @@ import io.agora.core.common.obs.FcrCallback
 import io.agora.core.common.obs.FcrError
 import io.agora.flexmeetingcoredemo.data.FcrUISceneConfig
 import io.agora.flexmeetingcoredemo.data.ResponseThrowable
+import io.agora.flexmeetingcoredemo.http.FcrAppRequestManager
 import io.agora.flexmeetingcoredemo.utils.FcrSceneUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -45,6 +50,7 @@ class FcrRoomViewModel : ViewModel() {
 
     private var coreEngineInit = false
     lateinit var coreEngine: FcrCoreEngine
+    var roomControl: FcrBaseRoomControl<*>? = null
     private val _joinRoomStatus = MutableLiveData<Result<Unit>>()
     val joinRoomStatus: LiveData<Result<Unit>> = _joinRoomStatus
     val leaveRoom = MutableLiveData<Boolean>()
@@ -56,8 +62,7 @@ class FcrRoomViewModel : ViewModel() {
             sceneConfig.token,
             sceneConfig.region,
             sceneConfig.userId,
-            sceneConfig.dualCameraVideoStreamConfig,
-            sceneConfig.parameters,
+            parameters = sceneConfig.parameters,
         )
         return FcrCoreEngineImpl(context.applicationContext, config)
     }
@@ -72,8 +77,8 @@ class FcrRoomViewModel : ViewModel() {
         val userId = genUserId(userName)
         val req = FcrSceneCreateRoomReq(roomName, startTime, endTime, userId)
 
-        val call = AppRetrofitManager.getService(FcrSceneRoomService::class.java).createRoom(req)
-        AppRetrofitManager.Companion.exc(call, object : HttpCallback<HttpBaseRes<FcrSceneCreateRoomRes>>() {
+        val call = FcrAppRequestManager.getService(FcrSceneRoomService::class.java).createRoom(req)
+        FcrAppRequestManager.exc(call, object : HttpCallback<HttpBaseRes<FcrSceneCreateRoomRes>>() {
             override fun onSuccess(result: HttpBaseRes<FcrSceneCreateRoomRes>?) {
                 waiting.postValue(false)
                 joinRoom(context, userId, result?.data?.roomId ?: "", userRole, userName)
@@ -104,8 +109,8 @@ class FcrRoomViewModel : ViewModel() {
         }
         // 1、get token & appid
         val req = FcrSceneJoinRoomReq(roomId, userRole.value, userUuid, userName)
-        val call = AppRetrofitManager.getService(FcrSceneRoomService::class.java).joinRoom(req)
-        AppRetrofitManager.Companion.exc(call, object : HttpCallback<HttpBaseRes<FcrSceneJoinRoomRes>>() {
+        val call = FcrAppRequestManager.getService(FcrSceneRoomService::class.java).joinRoom(req)
+        FcrAppRequestManager.exc(call, object : HttpCallback<HttpBaseRes<FcrSceneJoinRoomRes>>() {
             override fun onSuccess(result: HttpBaseRes<FcrSceneJoinRoomRes>?) {
                 result?.data?.let {
                     SPreferenceManager.put("fcr_meeting_room_id", roomId)
@@ -121,10 +126,17 @@ class FcrRoomViewModel : ViewModel() {
                             viewModelScope.launch(Dispatchers.Main) {
                                 LogX.i(TAG, "coreEngine login success ${Thread.currentThread()}")
                                 val createConfig = FcrRoomControlCreateConfig(roomId, FcrRoomType.MAIN_ROOM)
-                                val roomControl = coreEngine.createRoomControl(createConfig)
+                                roomControl = coreEngine.createMainRoomControl(createConfig.roomId)
                                 if (roomControl != null) {
-                                    val options = FcrRoomJoinOptions(userName, userRole, null, it.token)
-                                    roomControl.join(options, object : FcrCallback<Unit> {
+                                    val options = FcrRoomJoinOptions(
+                                        userName,
+                                        userRole,
+                                        null,
+                                        null,
+                                        it.token,
+                                        createStreamConfigs = getCreateStreamConfigs(coreEngine)
+                                    )
+                                    roomControl?.join(options, object : FcrCallback<Unit> {
                                         override fun onSuccess(res: Unit?) {
                                             waiting.postValue(false)
                                             coreEngineInit = true
@@ -163,6 +175,15 @@ class FcrRoomViewModel : ViewModel() {
                 _joinRoomStatus.value = Result.failure(throwable)
             }
         })
+    }
+
+    private fun getCreateStreamConfigs(coreEngine: FcrCoreEngine): ArrayList<FcrStreamJoinConfig> {
+        val videoSourceId = coreEngine.getMobileMediaControl().getCameraInfo().deviceId
+        val audioSourceId = coreEngine.getMobileMediaControl().getMicInfo().deviceId
+        val streamInfo = FcrStreamJoinConfig(null, videoSourceId, audioSourceId, "default", FcrStreamType.BOTH)
+        val createStreamConfigs = ArrayList<FcrStreamJoinConfig>()
+        createStreamConfigs.add(streamInfo)
+        return createStreamConfigs
     }
 
 

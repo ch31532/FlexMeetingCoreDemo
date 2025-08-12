@@ -24,7 +24,8 @@ data class FcrUISceneConfig(
      */
     var region = FcrRegion.CN
     //var audioConfig: FcrAudioConfig? = null // 	音频配置
-    var dualCameraVideoStreamConfig: FcrDualVideoStreamConfig? = null // 	摄像头视频多流配置
+    //var dualCameraVideoStreamConfig: FcrDualVideoStreamConfig? = null // 	摄像头视频多流配置
+    //var dualScreenVideoStreamConfig: FcrDualVideoStreamConfig? = null
     var parameters: Map<String, Any>? = null // 	传入私有参数
 
     //===========need============

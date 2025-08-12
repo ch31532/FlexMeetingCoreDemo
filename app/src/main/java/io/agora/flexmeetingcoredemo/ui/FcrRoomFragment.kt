@@ -9,10 +9,13 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.lifecycle.ViewModelProvider
+import io.agora.agoracore.core2.bean.FcrAudioSourceType
 import io.agora.agoracore.core2.bean.FcrDeviceType
+import io.agora.agoracore.core2.bean.FcrLocalStreamCreateConfig
 import io.agora.agoracore.core2.bean.FcrMediaSourceState
 import io.agora.agoracore.core2.bean.FcrScreenCaptureParams
 import io.agora.agoracore.core2.bean.FcrStreamEvent
+import io.agora.agoracore.core2.bean.FcrStreamType
 import io.agora.agoracore.core2.bean.FcrVideoRenderConfig
 import io.agora.agoracore.core2.bean.FcrVideoSourceType
 import io.agora.agoracore.core2.bean.FcrVideoStreamType
@@ -21,6 +24,7 @@ import io.agora.agoracore.rte2.pub.bean.AgoraVideoRenderMode
 import io.agora.core.common.log.LogX
 import io.agora.core.common.obs.FcrCallback
 import io.agora.core.common.obs.FcrError
+import io.agora.flexmeetingcoredemo.data.FcrAudioVideoState
 import io.agora.flexmeetingcoredemo.databinding.FcrFragmentRoomBinding
 import io.agora.flexmeetingcoredemo.scene.FcrScreenShareManager
 import io.agora.flexmeetingcoredemo.ui.base.BaseFragment
@@ -48,18 +52,18 @@ class FcrRoomFragment : BaseFragment() {
             //染远端流
             event.stream().filter {
                 //过滤掉自己的流，还有屏幕共享的流
-                (it.modifiedStream.owner.userId != viewModel.coreEngine.getRoomControl()?.getUserControl()?.getLocalUser()?.userId)
+                (it.modifiedStream.owner.userId != viewModel.roomControl?.getUserControl()?.getLocalUser()?.userId)
                         && it.modifiedStream.videoSourceType != FcrVideoSourceType.SCREEN
             }.findFirst().ifPresent {
                 setRemoteVideo(it.modifiedStream.streamId, binding.remoteVideoView)
                 if (it.modifiedStream.isMicAudioEnable()) {
-                    viewModel.coreEngine.getRoomControl()?.getStreamControl()?.startPlayRemoteAudioStream(it.modifiedStream.streamId)
+                    viewModel.roomControl?.getStreamControl()?.startPlayRemoteAudioStream(it.modifiedStream.streamId)
                 }
             }
             //fl_screen_view
             event.stream().filter {
                 //过滤掉自己的流，并且是屏幕共享的流
-                (it.modifiedStream.owner.userId != viewModel.coreEngine.getRoomControl()?.getUserControl()?.getLocalUser()?.userId)
+                (it.modifiedStream.owner.userId != viewModel.roomControl?.getUserControl()?.getLocalUser()?.userId)
                         && it.modifiedStream.videoSourceType == FcrVideoSourceType.SCREEN
             }.findFirst().ifPresent {
                 binding.flScreenView.visibility = View.VISIBLE
@@ -70,14 +74,37 @@ class FcrRoomFragment : BaseFragment() {
         override fun onStreamsRemoved(roomId: String, event: List<FcrStreamEvent>) {
             super.onStreamsRemoved(roomId, event)
             event.stream().filter {
-                it.modifiedStream.owner.userId != viewModel.coreEngine.getRoomControl()?.getUserControl()?.getLocalUser()?.userId
+                it.modifiedStream.owner.userId != viewModel.roomControl?.getUserControl()?.getLocalUser()?.userId
             }.findFirst().ifPresent {
                 LogX.i(TAG, "onStreamsRemoved streamId:${it.modifiedStream.videoSourceType}")
                 if (it.modifiedStream.videoSourceType == FcrVideoSourceType.SCREEN) {
                     binding.flScreenView.visibility = View.GONE
                 }
-                viewModel.coreEngine.getRoomControl()?.getStreamControl()?.stopRenderRemoteVideoStream(it.modifiedStream.streamId)
-                viewModel.coreEngine.getRoomControl()?.getStreamControl()?.stopPlayRemoteAudioStream(it.modifiedStream.streamId)
+                viewModel.roomControl?.getStreamControl()?.stopRenderRemoteVideoStream(it.modifiedStream.streamId)
+                viewModel.roomControl?.getStreamControl()?.stopPlayRemoteAudioStream(it.modifiedStream.streamId)
+            }
+        }
+
+        override fun onStreamsUpdated(roomId: String, event: List<FcrStreamEvent>) {
+            super.onStreamsUpdated(roomId, event)
+            event.stream().filter {
+                //过滤掉自己的流，还有屏幕共享的流
+                (it.modifiedStream.owner.userId != viewModel.roomControl?.getUserControl()?.getLocalUser()?.userId)
+                        && it.modifiedStream.videoSourceType != FcrVideoSourceType.SCREEN
+            }.findFirst().ifPresent {
+                setRemoteVideo(it.modifiedStream.streamId, binding.remoteVideoView)
+                if (it.modifiedStream.isMicAudioEnable()) {
+                    viewModel.roomControl?.getStreamControl()?.startPlayRemoteAudioStream(it.modifiedStream.streamId)
+                }
+            }
+            //fl_screen_view
+            event.stream().filter {
+                //过滤掉自己的流，并且是屏幕共享的流
+                (it.modifiedStream.owner.userId != viewModel.roomControl?.getUserControl()?.getLocalUser()?.userId)
+                        && it.modifiedStream.videoSourceType == FcrVideoSourceType.SCREEN
+            }.findFirst().ifPresent {
+                binding.flScreenView.visibility = View.VISIBLE
+                setRemoteVideo(it.modifiedStream.streamId, binding.flScreenView)
             }
         }
     }
@@ -90,22 +117,22 @@ class FcrRoomFragment : BaseFragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        shareManager = FcrScreenShareManager(viewModel.coreEngine)
+        shareManager = FcrScreenShareManager(viewModel.coreEngine, viewModel.roomControl)
         viewModel.coreEngine.getMobileMediaControl().startCameraPreview(binding.selfVideoView, FcrVideoRenderConfig())
         binding.tvRoomId.text = viewModel.roomId
         rooId = viewModel.roomId
-        viewModel.coreEngine.getRoomControl()?.getStreamControl()?.addObserver(streamObserver)
+        viewModel.roomControl?.getStreamControl()?.addObserver(streamObserver)
         viewModel.coreEngine.getMobileMediaControl().openDevice(FcrDeviceType.CAMERA)
         viewModel.coreEngine.getMobileMediaControl().openDevice(FcrDeviceType.MICROPHONE)
-        viewModel.coreEngine.getRoomControl()?.getStreamControl()?.getStreamList()?.firstOrNull {
+        viewModel.roomControl?.getStreamControl()?.getStreamList()?.firstOrNull {
             //过滤掉自己的流，还有屏幕共享的流
-            (it.owner.userId != viewModel.coreEngine.getRoomControl()?.getUserControl()?.getLocalUser()?.userId)
+            (it.owner.userId != viewModel.roomControl?.getUserControl()?.getLocalUser()?.userId)
                     && it.videoSourceType != FcrVideoSourceType.SCREEN
         }?.let {
             setRemoteVideo(it.streamId, binding.remoteVideoView)
         }
-        viewModel.coreEngine.getRoomControl()?.getStreamControl()?.getStreamList()?.firstOrNull {
-            (it.owner.userId != viewModel.coreEngine.getRoomControl()?.getUserControl()?.getLocalUser()?.userId)
+        viewModel.roomControl?.getStreamControl()?.getStreamList()?.firstOrNull {
+            (it.owner.userId != viewModel.roomControl?.getUserControl()?.getLocalUser()?.userId)
                     && it.videoSourceType == FcrVideoSourceType.SCREEN
         }?.let {
             LogX.i(TAG, "屏幕共享流：${it.streamId}")
@@ -154,7 +181,7 @@ class FcrRoomFragment : BaseFragment() {
 
     private fun setRemoteVideo(streamId: String, view: View) {
         val renderConfig = FcrVideoRenderConfig(AgoraVideoRenderMode.FIT)
-        viewModel.coreEngine.getRoomControl()?.getStreamControl()?.startRenderRemoteVideoStream(
+        viewModel.roomControl?.getStreamControl()?.startRenderRemoteVideoStream(
             streamId,
             view,
             renderConfig,
@@ -163,7 +190,7 @@ class FcrRoomFragment : BaseFragment() {
     }
 
     private fun stopShareScreen() {
-        viewModel.coreEngine.getRoomControl()?.getStreamControl()?.getStreamList()?.firstOrNull {
+        viewModel.roomControl?.getStreamControl()?.getStreamList()?.firstOrNull {
             it.videoSourceType == FcrVideoSourceType.SCREEN
         }?.let {
             LogX.i(TAG, "停止 屏幕共享流：${it.streamId}")
@@ -181,15 +208,15 @@ class FcrRoomFragment : BaseFragment() {
     }
 
     private fun hasScreenShareStream(): Boolean {
-        return viewModel.coreEngine.getRoomControl()?.getStreamControl()?.getStreamList()?.firstOrNull {
+        return viewModel.roomControl?.getStreamControl()?.getStreamList()?.firstOrNull {
             it.videoSourceType == FcrVideoSourceType.SCREEN
         } != null
     }
 
     override fun onDestroyView() {
         super.onDestroyView()
-        viewModel.coreEngine.getMobileMediaControl().stopCameraPreview()
-        viewModel.coreEngine.getRoomControl()?.getStreamControl()?.removeObserver(streamObserver)
+        viewModel.coreEngine.getMobileMediaControl().stopCameraPreview(binding.selfVideoView)
+        viewModel.roomControl?.getStreamControl()?.removeObserver(streamObserver)
     }
 
     private fun switchCameraState() {
@@ -215,6 +242,12 @@ class FcrRoomFragment : BaseFragment() {
         }
     }
 
+    fun addLocalStream(config:List<FcrLocalStreamCreateConfig>){
+        viewModel.roomControl?.getStreamControl()?.addLocalStreams(config,object :FcrCallback<Any>{
+            override fun onSuccess(res: Any?) {}
+        })
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         if (viewModel.leaveRoom.value == false) {
@@ -223,7 +256,7 @@ class FcrRoomFragment : BaseFragment() {
     }
 
     private fun leaveRoom() {
-        viewModel.coreEngine.getRoomControl()?.leave()
+        viewModel.roomControl?.leave()
         viewModel.leaveRoom.value = true
     }
 }
